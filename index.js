@@ -1,151 +1,121 @@
-const http = require("http");
+function getLocalBanglishReply(incomingText) {
+  const raw = (incomingText || "").trim();
+  const msg = raw.toLowerCase();
+  const clean = msg.replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
 
-const PORT = process.env.PORT || 3000;
-const VERIFY_TOKEN = process.env.VERIFY_TOKEN || "";
-const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN || "";
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    req.on("data", (chunk) => {
-      data += chunk;
-    });
-    req.on("end", () => {
-      try {
-        resolve(data ? JSON.parse(data) : {});
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-function getBanglishReply(incomingText) {
-  const msg = (incomingText || "").trim().toLowerCase();
-
-  if (!msg) return "Bolo, ki help lagbe? 🙂";
-  if (
-    ["hi", "hlo", "hello", "hey", "salam", "assalamu", "assalamualaikum"].some((k) =>
-      msg.includes(k)
-    )
-  ) {
-    return "Walaikum assalam! Kmn acho?";
+  if (!clean) return "blbe";
+  if (["bolo", "bll", "bol"].includes(clean)) return "blbe";
+  if (["acho", "aco"].includes(clean)) return "aco";
+  if (["assalamu alaikum", "assalamualaikum", "salam", "assalamu"].includes(clean)) {
+    return "walaikum Assalam";
   }
-  if (msg.includes("kmn") || msg.includes("kemon")) {
-    return "Alhamdulillah bhalo achi, tumi kmn acho?";
+  if (["hi", "hlw", "hlo", "hello"].includes(clean)) return "Hi";
+  if (["kmn aco", "kmn acho", "kemon aco", "kemon acho", "kmn", "kemon"].includes(clean)) {
+    return "alhumdulillha vlo tmi kmn aco";
   }
-  if (msg.includes("naam") || msg.includes("ke tumi") || msg.includes("tumi ke")) {
-    return "Ami Hinata. Bolo ki niye kotha bolba?";
+  if (["ki kro", "ki koro", "koro"].includes(clean)) {
+    return "tmr shathe Kotha bli tmi ki kro";
   }
-  if (msg.includes("thanks") || msg.includes("dhonnobad")) {
-    return "Welcome! Aro kichu lagle bolo.";
+  if (["khaico", "khaicho", "khaiso"].includes(clean)) {
+    return "hea tmi khaico";
+  }
+  if (["good night", "gn", "goodnight"].includes(clean)) {
+    return "Good night 🌃";
+  }
+  if (clean.includes("ke tumi") || clean.includes("k tmi") || clean.includes("tumi ke")) {
+    return "Ami Hinata. R tmi?";
+  }
+  if (clean.includes("thanks") || clean.includes("dhonnobad") || clean === "wlc") {
+    return "wlc🙂";
   }
 
   return "Bujhlam, ektu clear kore bolba?";
 }
-
-async function sendMessage(recipientId, text) {
-  if (!PAGE_ACCESS_TOKEN) {
-    console.error("PAGE_ACCESS_TOKEN is missing");
-    return;
-  }
-
-  const url = `https://graph.facebook.com/v21.0/me/messages?access_token=${encodeURIComponent(
-    PAGE_ACCESS_TOKEN
-  )}`;
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      recipient: { id: recipientId },
-      message: { text },
-    }),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    console.error("Messenger API error:", res.status, errText);
-  }
+function extractAniSearchQuery(incomingText) {
+  const raw = (incomingText || "").trim();
+  const match = raw.match(/^\/aniscrh(?:@\w+)?\s+(.+)$/i);
+  return match ? match[1].trim() : null;
 }
 
-const server = http.createServer(async (req, res) => {
-  const urlObj = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+async function searchAnimeViralShort(characterName) {
+  const query = `${characterName} anime edit short viral clip`;
 
-  if (urlObj.pathname === "/health") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ status: "ok", bot: "my-msg-bot" }));
-    return;
+  if (!YOUTUBE_API_KEY) {
+    return {
+      title: `${characterName} viral clips`,
+      url: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+    };
   }
 
-  if (urlObj.pathname === "/webhook" && req.method === "GET") {
-    const mode = urlObj.searchParams.get("hub.mode");
-    const token = urlObj.searchParams.get("hub.verify_token");
-    const challenge = urlObj.searchParams.get("hub.challenge");
+  const endpoint =
+    `https://www.googleapis.com/youtube/v3/search` +
+    `?part=snippet&type=video&videoDuration=short&maxResults=5` +
+    `&q=${encodeURIComponent(query)}&key=${encodeURIComponent(YOUTUBE_API_KEY)}`;
 
-    if (mode === "subscribe" && token === VERIFY_TOKEN) {
-      res.writeHead(200, { "Content-Type": "text/plain" });
-      res.end(challenge || "");
-      return;
+  const res = await fetch(endpoint);
+  if (!res.ok) throw new Error(`YouTube API error: ${res.status}`);
+
+  const data = await res.json();
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (!items.length) return null;
+
+  const best = items[0];
+  const videoId = best.id?.videoId;
+  if (!videoId) return null;
+
+  return {
+    title: best.snippet?.title || `${characterName} Short`,
+    url: `https://www.youtube.com/shorts/${videoId}`,
+  };
+}
+
+async function getUserProfileCard(psid) {
+  let profile = {};
+  if (PAGE_ACCESS_TOKEN) {
+    const url =
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(psid)}` +
+      `?fields=first_name,last_name,profile_pic&access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`;
+    const res = await fetch(url);
+    if (res.ok) profile = await res.json();
+  }
+
+  const fullName =
+    [profile.first_name, profile.last_name].filter(Boolean).join(" ") || "Messenger User";
+  const picUrl = profile.profile_pic || "Not available";
+
+  return (
+    `╔══════════════════════╗\n` +
+    `   ✨ 𝗛𝗜𝗡𝗔𝗧𝗔 𝗣𝗥𝗢𝗙𝗜𝗟𝗘 ✨\n` +
+    `╚══════════════════════╝\n` +
+    `👤 𝗡𝗮𝗺𝗲: ${fullName}\n` +
+    `🎂 𝗕𝗶𝗿𝘁𝗵𝗱𝗮𝘆: Private / Not shared by Meta\n` +
+    `⏳ 𝗔𝗴𝗲: N/A\n` +
+    `🖼️ 𝗣𝗣: ${picUrl}`
+  );const text = (message.text || "").trim();
+
+if (/^\/pp(?:@\w+)?$/i.test(text)) {
+  const card = await getUserProfileCard(senderId);
+  await sendMessage(senderId, card);
+  continue;
+}
+
+const aniQuery = extractAniSearchQuery(text);
+if (aniQuery) {
+  try {
+    const result = await searchAnimeViralShort(aniQuery);
+    if (!result) {
+      await sendMessage(senderId, `"${aniQuery}"-er kono short clip pelam na.`);
+    } else {
+      await sendMessage(senderId, `🎬 ${result.title}\n${result.url}`);
     }
-
-    res.writeHead(403, { "Content-Type": "text/plain" });
-    res.end("Verification failed");
-    return;
+  } catch (err) {
+    console.error("aniscrh error:", err);
+    await sendMessage(senderId, "Ekhon clip khujte parchi na, ektu por try koro.");
   }
+  continue;
+}
 
-  if (urlObj.pathname === "/webhook" && req.method === "POST") {
-    try {
-      const body = await readJsonBody(req);
-      res.writeHead(200, { "Content-Type": "text/plain" });
-      res.end("EVENT_RECEIVED");
+const reply = getLocalBanglishReply(text);
+await sendMessage(senderId, reply);
 
-      if (body.object === "page" && Array.isArray(body.entry)) {
-        for (const entry of body.entry) {
-          for (const event of entry.messaging || []) {
-            const senderId = event.sender && event.sender.id;
-            const message = event.message;
-            if (!senderId || !message || message.is_echo) continue;
-
-            const reply = getBanglishReply(message.text || "");
-            await sendMessage(senderId, reply);
-          }
-        }
-      }
-    } catch (err) {
-      console.error("Webhook POST error:", err);
-      if (!res.headersSent) {
-        res.writeHead(500, { "Content-Type": "text/plain" });
-        res.end("ERROR");
-      }
-    }
-    return;
-  }
-
-  res.writeHead(404, { "Content-Type": "text/plain" });
-  res.end("Not found");
-});
-
-server.listen(PORT, () => {
-  console.log(`Messenger bot server listening on port ${PORT}`);
-});
-function getBanglishReply(incomingText) {
-  const msg = (incomingText || '').trim().toLowerCase();
-
-  if (!msg) return 'Bolo, ki help lagbe? 🙂';
-  if (['hi', 'hlo', 'hello', 'hey', 'salam', 'assalamu'].some(k => msg.includes(k))) {
-    return 'Walaikum assalam! Kmn acho?';
-  }
-  if (msg.includes('kmn') || msg.includes('kemon')) {
-    return 'Alhamdulillah bhalo achi, tumi kmn acho?';
-  }
-  if (msg.includes('naam') || msg.includes('ke tumi')) {
-    return 'Ami Hinata. Bolo ki niye kotha bolba?';
-  }
-  if (msg.includes('thanks') || msg.includes('dhonnobad')) {
-    return 'Welcome! Aro kichu lagle bolo.';
-  }
-
-  return 'Bujhlam, ektu clear kore bolba?';
 }
