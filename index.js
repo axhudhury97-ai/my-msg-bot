@@ -61,24 +61,49 @@ function extractAniSearchQuery(incomingText) {
   return match ? match[1].trim() : null;
 }
 
-async function searchAnimeViralShort(characterName) {
-  const query = `${characterName} anime edit short viral clip`;
+function normalizeQuery(text = "") {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
-  if (!YOUTUBE_API_KEY) {
-    return {
-      title: `${characterName} viral clips`,
-      url: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
-    };
+function hasCharacterMatch(title, query) {
+  const normTitle = normalizeQuery(title);
+  const tokens = normalizeQuery(query).split(" ").filter(Boolean);
+  if (!tokens.length) return false;
+  return tokens.every((word) => normTitle.includes(word));
+}
+
+async function searchAnimeViralShort(rawQuery, youtubeApiKey) {
+  const query = (rawQuery || "").trim();
+  if (!query || !youtubeApiKey) {
+    return { status: "not_available", message: "not available" };
   }
 
-  const endpoint =
-    `https://www.googleapis.com/youtube/v3/search` +
-    `?part=snippet&type=video&videoDuration=short&maxResults=5` +
-    `&q=${encodeURIComponent(query)}&key=${encodeURIComponent(YOUTUBE_API_KEY)}`;
+  try {
+    const searchUrl =
+      `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=short&maxResults=10&q=${encodeURIComponent(query + " anime")}&key=${youtubeApiKey}`;
+    const res = await fetch(searchUrl);
+    const data = await res.json();
 
-  const res = await fetch(endpoint);
-  if (!res.ok) throw new Error(`YouTube API error: ${res.status}`);
+    const items = Array.isArray(data.items) ? data.items : [];
+    const matched = items.find((item) =>
+      hasCharacterMatch(item?.snippet?.title || "", query)
+    );
 
+    if (!matched || !matched.id?.videoId) {
+      return { status: "not_available", message: "not available" };
+    }
+
+    return {
+      status: "ok",
+      title: matched.snippet.title,
+      url: `https://www.youtube.com/shorts/${matched.id.videoId}`
+    };
+  } catch (err) {
+    return { status: "not_available", message: "not available" };
   const data = await res.json();
   const items = Array.isArray(data.items) ? data.items : [];
   if (!items.length) return null;
@@ -86,8 +111,7 @@ async function searchAnimeViralShort(characterName) {
   const best = items[0];
   const videoId = best.id?.videoId;
   if (!videoId) return null;
-
-  return {
+return {
     title: best.snippet?.title || `${characterName} Short`,
     url: `https://www.youtube.com/shorts/${videoId}`,
   };
@@ -102,21 +126,30 @@ async function getUserProfileCard(psid) {
     const res = await fetch(url);
     if (res.ok) profile = await res.json();
   }
+// ১. প্রোফাইল কার্ড আনার ফাংশন
+async function getUserProfileCard(psid, pageAccessToken) {
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/v19.0/${psid}?fields=first_name,last_name,profile_pic&access_token=${pageAccessToken}`
+    );
+    const data = await res.json();
 
-  const fullName =
-    [profile.first_name, profile.last_name].filter(Boolean).join(" ") || "Messenger User";
-  const picUrl = profile.profile_pic || "Not available";
+    if (data.error || (!data.first_name && !data.last_name && !data.profile_pic)) {
+      return { status: "not_available", message: "not available" };
+    }
 
-  return (
-    `╔══════════════════════╗\n` +
-    `   ✨ 𝗛𝗜𝗡𝗔𝗧𝗔 𝗣𝗥𝗢𝗙𝗜𝗟𝗘 ✨\n` +
-    `╚══════════════════════╝\n` +
-    `👤 𝗡𝗮𝗺𝗲: ${fullName}\n` +
-    `🎂 𝗕𝗶𝗿𝘁𝗵𝗱𝗮𝘆: Private / Not shared by Meta\n` +
-    `⏳ 𝗔𝗴𝗲: N/A\n` +
-    `🖼️ 𝗣𝗣: ${picUrl}`
-  );
+    const displayName = [data.first_name, data.last_name].filter(Boolean).join(" ").trim() || "Unknown User";
+
+    return {
+      status: "ok",
+      name: displayName,
+      profilePic: data.profile_pic || null
+    };
+  } catch (err) {
+    return { status: "not_available", message: "not available" };
+  }
 }
+
 
 async function sendMessage(recipientId, text) {
   if (!PAGE_ACCESS_TOKEN) {
