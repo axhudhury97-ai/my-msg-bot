@@ -104,28 +104,9 @@ async function searchAnimeViralShort(rawQuery, youtubeApiKey) {
     };
   } catch (err) {
     return { status: "not_available", message: "not available" };
-  const data = await res.json();
-  const items = Array.isArray(data.items) ? data.items : [];
-  if (!items.length) return null;
-
-  const best = items[0];
-  const videoId = best.id?.videoId;
-  if (!videoId) return null;
-return {
-    title: best.snippet?.title || `${characterName} Short`,
-    url: `https://www.youtube.com/shorts/${videoId}`,
-  };
+  }
 }
 
-async function getUserProfileCard(psid) {
-  let profile = {};
-  if (PAGE_ACCESS_TOKEN) {
-    const url =
-      `https://graph.facebook.com/v21.0/${encodeURIComponent(psid)}` +
-      `?fields=first_name,last_name,profile_pic&access_token=${encodeURIComponent(PAGE_ACCESS_TOKEN)}`;
-    const res = await fetch(url);
-    if (res.ok) profile = await res.json();
-  }
 // ১. প্রোফাইল কার্ড আনার ফাংশন
 async function getUserProfileCard(psid, pageAccessToken) {
   try {
@@ -217,16 +198,20 @@ const server = http.createServer(async (req, res) => {
             const text = (message.text || "").trim();
 
             if (/^\/pp(?:@\w+)?$/i.test(text)) {
-              const card = await getUserProfileCard(senderId);
-              await sendMessage(senderId, card);
+              const card = await getUserProfileCard(senderId, PAGE_ACCESS_TOKEN);
+              const reply =
+                card.status === "ok"
+                  ? `👤 Name: ${card.name}\n🖼️ PP: ${card.profilePic || "Not available"}`
+                  : card.message;
+              await sendMessage(senderId, reply);
               continue;
             }
 
             const aniQuery = extractAniSearchQuery(text);
             if (aniQuery) {
               try {
-                const result = await searchAnimeViralShort(aniQuery);
-                if (!result) {
+                const result = await searchAnimeViralShort(aniQuery, YOUTUBE_API_KEY);
+                if (result.status !== "ok") {
                   await sendMessage(senderId, `"${aniQuery}"-er kono short clip pelam na.`);
                 } else {
                   await sendMessage(senderId, `🎬 ${result.title}\n${result.url}`);
